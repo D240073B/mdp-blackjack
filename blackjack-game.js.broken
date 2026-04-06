@@ -1,0 +1,468 @@
+// Blackjack Game Logic
+
+class Card {
+    constructor(suit, rank) {
+        this.suit = suit; // hearts, diamonds, clubs, spades
+        this.rank = rank; // 1-13 (1=Ace, 11=Jack, 12=Queen, 13=King)
+    }
+
+    // Get numerical value for blackjack
+    getValue() {
+        if (this.rank === 1) return 11; // Ace initially counts as 11
+        if (this.rank >= 11) return 10; // Face cards
+        return this.rank;
+    }
+
+    // Get simplified value for MDP (1-10)
+    getMDPValue() {
+        if (this.rank === 1) return 1; // Ace
+        if (this.rank >= 10) return 10; // 10, J, Q, K
+        return this.rank;
+    }
+
+    // Get display rank
+    getRankDisplay() {
+        const ranks = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        return ranks[this.rank];
+    }
+
+    // Get suit symbol
+    getSuitSymbol() {
+        const suits = {
+            'hearts': '♥',
+            'diamonds': '♦',
+            'clubs': '♣',
+            'spades': '♠'
+        };
+        return suits[this.suit];
+    }
+
+    // Get card color
+    getColor() {
+        return (this.suit === 'hearts' || this.suit === 'diamonds') ? 'red' : 'black';
+    }
+}
+
+class Deck {
+    constructor(numDecks = 1) {
+        this.numDecks = numDecks;
+        this.cards = [];
+        this.reset();
+    }
+
+    reset() {
+        this.cards = [];
+        const suits = ['hearts', 'diamonds', 'clubs', 'spades'];
+
+        for (let d = 0; d < this.numDecks; d++) {
+            for (let suit of suits) {
+                for (let rank = 1; rank <= 13; rank++) {
+                    this.cards.push(new Card(suit, rank));
+                }
+            }
+        }
+
+        this.shuffle();
+    }
+
+    shuffle() {
+        for (let i = this.cards.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [this.cards[i], this.cards[j]] = [this.cards[j], this.cards[i]];
+        }
+    }
+
+    deal() {
+        if (this.cards.length < 10) {
+            this.reset(); // Reshuffle when running low
+        }
+        return this.cards.pop();
+    }
+
+    cardsRemaining() {
+        return this.cards.length;
+    }
+}
+
+class Hand {
+    constructor() {
+        this.cards = [];
+    }
+
+    addCard(card) {
+        this.cards.push(card);
+    }
+
+    // Calculate hand value
+    getValue() {
+        let sum = 0;
+        let aces = 0;
+
+        for (let card of this.cards) {
+            sum += card.getValue();
+            if (card.rank === 1) aces++;
+        }
+
+        // Convert aces from 11 to 1 if busting
+        while (sum > 21 && aces > 0) {
+            sum -= 10;
+            aces--;
+        }
+
+        return sum;
+    }
+
+    // Check if hand has a usable ace (counting as 11)
+    hasUsableAce() {
+        let sum = 0;
+        let hasAce = false;
+
+        for (let card of this.cards) {
+            sum += card.getValue();
+            if (card.rank === 1) hasAce = true;
+        }
+
+        // If we have an ace and it's being used as 11
+        return hasAce && sum <= 21 && sum >= 12;
+    }
+
+    // Get dealer's showing card (first card)
+    getDealerShowing() {
+        if (this.cards.length > 0) {
+            return this.cards[0].getMDPValue();
+        }
+        return 0;
+    }
+
+    // Check for blackjack (21 with first 2 cards)
+    isBlackjack() {
+        return this.cards.length === 2 && this.getValue() === 21;
+    }
+
+    // Check for bust
+    isBust() {
+        return this.getValue() > 21;
+    }
+
+    // Check for pair (can split)
+    isPair() {
+        return this.cards.length === 2 && this.cards[0].rank === this.cards[1].rank;
+    }
+
+    reset() {
+        this.cards = [];
+    }
+
+    getCards() {
+        return this.cards;
+    }
+}
+
+class BlackjackGame {
+    constructor(mdpEngine) {
+        this.mdp = mdpEngine;
+        this.deck = new Deck(6); // 6-deck shoe
+        this.playerHand = new Hand();
+        this.dealerHand = new Hand();
+        this.gameState = 'betting'; // betting, playing, dealer_turn, game_over
+        this.playerBalance = 1000;
+        this.currentBet = 0;
+        this.lastResult = null;
+        this.canDouble = false;
+        this.canSplit = false;
+
+        // Split support
+        this.playerHands = []; // Array of hands when split
+        this.handBets = []; // Bet for each hand when split
+        this.currentHandIndex = 0; // Which hand is currently being played
+        this.isSplit = false; // Whether the player has split
+        this.splitFromAces = false; // Special rule for split aces
+
+        // Statistics
+        this.stats = {
+            gamesPlayed: 0,
+            wins: 0,
+            losses: 0,
+            ties: 0,
+            blackjacks: 0,
+            optimalPlays: 0,
+            totalPlays: 0
+        };
+    }
+
+    // Start a new game
+    newGame(betAmount) {
+        if (betAmount > this.playerBalance) {
+            return { error: 'Insufficient balance' };
+        }
+
+        this.currentBet = betAmount;
+        this.playerBalance -= betAmount;
+        this.playerHand.reset();
+        this.dealerHand.reset();
+        this.lastResult = null;
+
+        // Reset split state
+        this.playerHands = [];
+        this.handBets = [];
+        this.currentHandIndex = 0;
+        this.isSplit = false;
+        this.splitFromAces = false;
+
+        // Deal initial cards
+        this.playerHand.addCard(this.deck.deal());
+        this.dealerHand.addCard(this.deck.deal());
+        this.playerHand.addCard(this.deck.deal());
+        this.dealerHand.addCard(this.deck.deal());
+
+        // Set available actions
+        this.canDouble = true;
+        this.canSplit = this.playerHand.isPair();
+
+        this.gameState = 'playing';
+
+        // Check for immediate blackjack
+        if (this.playerHand.isBlackjack() && this.dealerHand.isBlackjack()) {
+            return this.endGame('tie');
+        } else if (this.playerHand.isBlackjack()) {
+            return this.endGame('blackjack');
+        } else if (this.dealerHand.isBlackjack()) {
+            return this.endGame('dealer_blackjack');
+        }
+
+        return { success: true };
+    }
+
+    // Player hits
+    hit(trackOptimal = true) {
+        if (this.gameState !== 'playing') {
+            return { error: 'Cannot hit now' };
+        }
+
+        // Track if this was optimal
+        if (trackOptimal && !this.isSplit) {
+            this.trackDecision('HIT');
+        }
+
+        this.canDouble = false;
+        this.canSplit = false;
+
+        // Get current hand (split or regular)
+        const currentHand = this.isSplit ? this.playerHands[this.currentHandIndex] : this.playerHand;
+        currentHand.addCard(this.deck.deal());
+
+        if (currentHand.isBust()) {
+            if (this.isSplit && this.currentHandIndex < this.playerHands.length - 1) {
+                // Move to next hand if busted on a split hand
+                this.currentHandIndex++;
+                this.canDouble = this.playerHands[this.currentHandIndex].getCards().length === 2 && !this.splitFromAces;
+                return {
+                    success: true,
+                    nextHand: true,
+                    handIndex: this.currentHandIndex
+                };
+            } else if (this.isSplit) {
+                // Last hand busted, play dealer
+                this.gameState = 'dealer_turn';
+                return this.playDealerHand();
+            } else {
+                return this.endGame('bust');
+            }
+        }
+
+        return {
+            success: true,
+            hand: currentHand.getValue(),
+            cards: currentHand.getCards()
+        };
+    }
+
+    // Player stands
+    stand(trackOptimal = true) {
+        if (this.gameState !== 'playing') {
+            return { error: 'Cannot stand now' };
+        }
+
+        // Track if this was optimal
+        if (trackOptimal && !this.isSplit) {
+            this.trackDecision('STAND');
+        }
+
+        // Check if there are more hands to play
+        if (this.isSplit && this.currentHandIndex < this.playerHands.length - 1) {
+            this.currentHandIndex++;
+            this.canDouble = this.playerHands[this.currentHandIndex].getCards().length === 2 && !this.splitFromAces;
+            return {
+                success: true,
+
+                if(this.playerBalance < this.currentBet) {
+                return { error: 'Insufficient balance to double' };
+            }
+
+            // Track decision (doubling is an advanced move beyond basic hit/stand)
+            this.trackDecision('DOUBLE');
+
+            this.playerBalance -= this.currentBet;
+            this.currentBet *= 2;
+
+            const hitResult = this.hit(false); // Don't track this hit
+
+            if (hitResult.error || this.gameState === 'game_over') {
+                return hitResult;
+            }
+
+            // Must stand after double
+            return this.stand(false);
+        }
+
+        // Play dealer's hand
+        playDealerHand() {
+            // Dealer hits on 16, stands on 17+
+            while (this.dealerHand.getValue() < 17) {
+                this.dealerHand.addCard(this.deck.deal());
+            }
+
+            if (this.dealerHand.isBust()) {
+                return this.endGame('dealer_bust');
+            }
+
+            // Compare hands
+            const playerValue = this.playerHand.getValue();
+            const dealerValue = this.dealerHand.getValue();
+
+            if (playerValue > dealerValue) {
+                return this.endGame('win');
+            } else if (playerValue < dealerValue) {
+                return this.endGame('loss');
+            } else {
+                return this.endGame('tie');
+            }
+        }
+
+        // End the game
+        endGame(result) {
+            this.gameState = 'game_over';
+            this.lastResult = result;
+            this.stats.gamesPlayed++;
+
+            let winAmount = 0;
+
+            switch (result) {
+                case 'blackjack':
+                    winAmount = this.currentBet * 2.5; // 3:2 payout
+                    this.stats.wins++;
+                    this.stats.blackjacks++;
+                    break;
+                case 'win':
+                case 'dealer_bust':
+                    winAmount = this.currentBet * 2;
+                    this.stats.wins++;
+                    break;
+                case 'tie':
+                    winAmount = this.currentBet; // Push
+                    this.stats.ties++;
+                    break;
+                case 'loss':
+                case 'bust':
+                case 'dealer_blackjack':
+                    winAmount = 0;
+                    this.stats.losses++;
+                    break;
+            }
+
+            this.playerBalance += winAmount;
+
+            return {
+                result: result,
+                winAmount: winAmount - (result === 'tie' ? this.currentBet : 0),
+                playerHand: this.playerHand.getValue(),
+                dealerHand: this.dealerHand.getValue(),
+                balance: this.playerBalance
+            };
+        }
+
+        // Track if player's decision matches optimal strategy
+        trackDecision(action) {
+            this.stats.totalPlays++;
+
+            const playerSum = this.playerHand.getValue();
+            const dealerCard = this.dealerHand.getDealerShowing();
+            const usableAce = this.playerHand.hasUsableAce();
+
+            const optimalAction = this.mdp.getOptimalAction(playerSum, dealerCard, usableAce);
+
+            if (action === optimalAction) {
+                this.stats.optimalPlays++;
+            }
+        }
+
+        // Get current optimal action
+        getRecommendedAction() {
+            if (this.gameState !== 'playing') return null;
+
+            const playerSum = this.playerHand.getValue();
+            const dealerCard = this.dealerHand.getDealerShowing();
+            const usableAce = this.playerHand.hasUsableAce();
+
+            return this.mdp.getOptimalAction(playerSum, dealerCard, usableAce);
+        }
+
+        // Get action values for display
+        getActionAnalysis() {
+            if (this.gameState !== 'playing') return null;
+
+            const playerSum = this.playerHand.getValue();
+            const dealerCard = this.dealerHand.getDealerShowing();
+            const usableAce = this.playerHand.hasUsableAce();
+
+            const values = this.mdp.getActionValues(playerSum, dealerCard, usableAce);
+            const stateValue = this.mdp.getStateValue(playerSum, dealerCard, usableAce);
+
+            return {
+                hit: values.hit,
+                stand: values.stand,
+                stateValue: stateValue,
+                optimal: values.hit > values.stand ? 'HIT' : 'STAND'
+            };
+        }
+
+        // Get statistics
+        getStats() {
+            return {
+                ...this.stats,
+                optimalPlayPercentage: this.stats.totalPlays > 0
+                    ? (this.stats.optimalPlays / this.stats.totalPlays * 100).toFixed(1)
+                    : 0
+            };
+        }
+
+        // Get current game state
+        getCurrentState() {
+            return {
+                gameState: this.gameState,
+                playerHand: this.playerHand.getCards(),
+                dealerHand: this.dealerHand.getCards(),
+                playerValue: this.playerHand.getValue(),
+                dealerValue: this.dealerHand.getValue(),
+                dealerShowing: this.gameState === 'playing' ? [this.dealerHand.getCards()[0]] : this.dealerHand.getCards(),
+                balance: this.playerBalance,
+                currentBet: this.currentBet,
+                canDouble: this.canDouble && this.playerBalance >= this.currentBet,
+                canSplit: this.canSplit && this.playerBalance >= this.currentBet,
+                lastResult: this.lastResult
+            };
+        }
+
+        // Reset statistics
+        resetStats() {
+            this.stats = {
+                gamesPlayed: 0,
+                wins: 0,
+                losses: 0,
+                ties: 0,
+                blackjacks: 0,
+                optimalPlays: 0,
+                totalPlays: 0
+            };
+        }
+    }

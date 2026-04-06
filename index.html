@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Blackjack game with MDP-computed optimal strategy">
+    <title>MDP Blackjack - Optimal Strategy</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>♠ MDP BLACKJACK ♥</h1>
+            <p class="subtitle">Reinforcement Learning Meets Casino Gaming</p>
+        </header>
+
+        <!-- Game layout -->
+        <div class="game-layout">
+
+            <!-- Left panel: Betting and Balance -->
+            <div class="betting-panel">
+                <div class="glass-panel">
+                    <h2 class="panel-title">💰 Bankroll</h2>
+
+                    <div class="balance-display">
+                        <div class="balance-item">
+                            <div class="balance-label">Balance</div>
+                            <div class="balance-value" id="balance">1000</div>
+                        </div>
+                        <div class="balance-item">
+                            <div class="balance-label">Current Bet</div>
+                            <div class="balance-value" id="current-bet">0</div>
+                        </div>
+                    </div>
+
+                    <div class="bet-input-group">
+                        <label for="bet-amount">Bet Amount</label>
+                        <input type="number" id="bet-amount" value="10" min="1" step="5">
+                    </div>
+
+                    <button class="action-btn" id="deal-btn" onclick="gameController.dealCards()">
+                        Deal Cards
+                    </button>
+
+                    <div class="game-actions">
+                        <button class="action-btn" id="hit-btn" onclick="gameController.playerHit()" disabled>
+                            Hit
+                        </button>
+                        <button class="action-btn" id="stand-btn" onclick="gameController.playerStand()" disabled>
+                            Stand
+                        </button>
+                        <button class="action-btn secondary" id="double-btn" onclick="gameController.playerDouble()"
+                            disabled>
+                            Double
+                        </button>
+                        <button class="action-btn secondary" id="split-btn" onclick="gameController.playerSplit()"
+                            disabled>
+                            Split
+                        </button>
+                        <button class="action-btn secondary" onclick="gameController.showStrategyChart()">
+                            Chart
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Statistics -->
+                <div class="glass-panel mt-2">
+                    <h2 class="panel-title">📊 Statistics</h2>
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-label">Games Played</div>
+                            <div class="stat-value" id="games-played">0</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Win Rate</div>
+                            <div class="stat-value" id="win-rate">0%</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Optimal Play</div>
+                            <div class="stat-value" id="optimal-rate">0%</div>
+                        </div>
+                    </div>
+                    <button class="action-btn danger mt-1" onclick="gameController.resetStats()">
+                        Reset Stats
+                    </button>
+                </div>
+            </div>
+
+            <!-- Center: Card Table -->
+            <div class="table-area">
+                <div class="card-table">
+
+                    <!-- Dealer's hand -->
+                    <div class="hand-area">
+                        <div class="hand-label">Dealer</div>
+                        <div class="cards-container" id="dealer-cards">
+                            <!-- Cards will be dynamically added here -->
+                        </div>
+                        <div class="hand-total" id="dealer-total">-</div>
+                    </div>
+
+                    <!--Player's hand -->
+                    <div class="hand-area">
+                        <div class="hand-label">Player</div>
+                        <div class="cards-container" id="player-cards">
+                            <!-- Cards will be dynamically added here -->
+                        </div>
+                        <div class="hand-total" id="player-total">-</div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Right panel: Strategy Advisor -->
+            <div class="strategy-panel">
+                <div class="glass-panel">
+                    <h2 class="panel-title">🎯 Strategy Advisor</h2>
+                    <div id="strategy-advisor">
+                        <p style="color: #888; text-align: center;">Place a bet to start</p>
+                    </div>
+                </div>
+
+                <!-- MDP Info -->
+                <div class="glass-panel mt-2">
+                    <h2 class="panel-title">🧠 MDP Concepts</h2>
+                    <div style="font-size: 0.9rem; line-height: 1.6; color: #ccc;">
+                        <p style="margin-bottom: 0.75rem;">
+                            <strong style="color: var(--gold);">State:</strong> Your hand total, dealer's showing card,
+                            and whether you have a usable ace
+                        </p>
+                        <p style="margin-bottom: 0.75rem;">
+                            <strong style="color: var(--gold);">Actions:</strong> Hit (draw card) or Stand (keep hand)
+                        </p>
+                        <p style="margin-bottom: 0.75rem;">
+                            <strong style="color: var(--gold);">Expected Value:</strong> Probability-weighted average
+                            outcome for each action
+                        </p>
+                        <p style="margin-bottom: 0.75rem;">
+                            <strong style="color: var(--gold);">Optimal Policy:</strong> The strategy computed using
+                            value iteration that maximizes your expected return
+                        </p>
+                        <p style="color: #888; font-size: 0.85rem; font-style: italic;">
+                            The strategy advisor shows you the mathematically optimal play for each situation!
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Footer -->
+        <div class="glass-panel text-center">
+            <p style="color: #aaa; font-size: 0.95rem; line-height: 1.6;">
+                This blackjack game uses a <strong style="color: var(--gold);">Markov Decision Process</strong> to
+                compute the optimal strategy.
+                The MDP engine analyzes all possible game states and uses <strong style="color: var(--gold);">value
+                    iteration</strong> to determine the best action for each situation.
+                The strategy advisor displays the recommended action and expected values in real-time.
+            </p>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="blackjack-mdp.js"></script>
+    <script src="blackjack-game.js"></script>
+    <script src="game-controller.js"></script>
+</body>
+
+</html>
